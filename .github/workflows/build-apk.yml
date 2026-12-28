@@ -12,8 +12,73 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v5
 
-      - name: Unzip project
-        run: unzip -o sihati-no-login.zip
+      - name: Prepare project (no login, direct to home)
+        run: |
+          if [ -f sihati-no-login.zip ]; then
+            unzip -o sihati-no-login.zip
+            cp -r sihati-no-login project_app
+          elif [ -f sihati-app.zip ]; then
+            unzip -o sihati-app.zip
+            cp -r sihati-app project_app
+            rm -rf project_app/lib/core/services/firebase_service.dart \
+                   project_app/lib/features/auth \
+                   project_app/lib/features/admin
+            cat <<'EOF' > project_app/pubspec.yaml
+          name: sihati
+          description: "صحتي - تطبيق الرياضة المنزلية بدون تسجيل دخول"
+          publish_to: "none"
+          version: 1.0.0+1
+          environment:
+            sdk: ^3.12.0
+            flutter: ">=3.44.0"
+          dependencies:
+            flutter:
+              sdk: flutter
+            flutter_localizations:
+              sdk: flutter
+            flutter_riverpod: ^2.6.1
+            fl_chart: ^1.0.0
+            flutter_tts: ^4.2.2
+          dev_dependencies:
+            flutter_test:
+              sdk: flutter
+            flutter_lints: ^5.0.0
+          flutter:
+            uses-material-design: true
+            assets:
+              - assets/images/
+          EOF
+            sed -i '/firebase_service\.dart/d;/FirebaseService\.instance\.initialize/d;s/Future<void> main() async/void main()/' project_app/lib/main.dart
+            sed -i 's/LoginScreen/MainShell/g;s/OnboardingScreen/MainShell/g' project_app/lib/features/splash/splash_screen.dart
+            sed -i '/auth\/login_screen\.dart/d;/onboarding\/onboarding_screen\.dart/d' project_app/lib/features/splash/splash_screen.dart
+            sed -i '/import .*firebase_service\.dart/d;/import .*admin_panel_screen\.dart/d;/import .*login_screen\.dart/d' project_app/lib/features/account/account_screen.dart
+            sed -i 's/await FirebaseService\.instance\.signOut();//g;s/await FirebaseService\.instance\.deleteAccount();//g' project_app/lib/features/account/account_screen.dart
+            sed -i 's/const LoginScreen()/const AccountScreen()/g;s/const AdminPanelScreen()/const AccountScreen()/g' project_app/lib/features/account/account_screen.dart
+            python3 - <<'PY'
+          p = "project_app/lib/core/providers/app_providers.dart"
+          s = open(p, encoding="utf-8").read()
+          old = "final currentUserProvider = StateProvider<UserProfile?>((ref) => null);"
+          new = """final currentUserProvider = StateProvider<UserProfile?>((ref) {
+            final now = DateTime.now();
+            return UserProfile(
+              uid: 'local-user',
+              name: 'رياضي صحتي',
+              email: '',
+              photoUrl: '',
+              createdAt: now,
+              lastLoginAt: now,
+              privacyAccepted: true,
+              healthWarningAcknowledged: true,
+              onboardingCompleted: true,
+            );
+          });"""
+          open(p, "w", encoding="utf-8").write(s.replace(old, new))
+          PY
+          else
+            echo "ERROR: No zip file found! Files in repo:"
+            ls -la
+            exit 1
+          fi
 
       - name: Setup Java 21
         uses: actions/setup-java@v5
@@ -28,23 +93,23 @@ jobs:
           cache: true
 
       - name: Create Android project and install packages
-        working-directory: sihati-no-login
+        working-directory: project_app
         run: |
           flutter create --platforms=android --org com.sihati.app .
           rm -f test/widget_test.dart
           flutter pub get
 
       - name: Run unit tests
-        working-directory: sihati-no-login
+        working-directory: project_app
         run: flutter test
 
       - name: Build release APK
-        working-directory: sihati-no-login
+        working-directory: project_app
         run: flutter build apk --release
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: sihati-no-login-apk
-          path: sihati-no-login/build/app/outputs/flutter-apk/app-release.apk
+          path: project_app/build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
