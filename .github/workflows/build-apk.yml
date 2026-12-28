@@ -1,0 +1,50 @@
+name: Build Sihati APK (No Login)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Unzip project
+        run: unzip -o sihati-no-login.zip
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Setup Flutter (stable)
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Create Android project and install packages
+        working-directory: sihati-no-login
+        run: |
+          flutter create --platforms=android --org com.sihati.app .
+          rm -f test/widget_test.dart
+          flutter pub get
+
+      - name: Run unit tests
+        working-directory: sihati-no-login
+        run: flutter test
+
+      - name: Build release APK
+        working-directory: sihati-no-login
+        run: flutter build apk --release
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sihati-no-login-apk
+          path: sihati-no-login/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
